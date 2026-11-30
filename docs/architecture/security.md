@@ -104,6 +104,31 @@ Go ≥ 1.27.3 / 1.26.10 or patched by its vendor — and image scanning must
 track *runtime trust stores*, not just dependency CVEs. Treat a CA
 compromise as a fleet-rebuild event with the urgency of an RCE.
 
+### MCP servers for Kubernetes are a live CVE surface
+
+The agentic layer that KubeCon NA 2026 flagged as the next architectural
+gap is already a patch treadmill. [mcp-server-kubernetes](https://github.com/flux159/mcp-server-kubernetes)
+(a widely used MCP server that exposes kubectl/helm tools to AI agents) has
+shipped a stream of HIGH advisories in 2026: flag-injection enabling
+**bearer-token exfiltration** from 14 kubectl/helm tools
+([GHSA-jjrr-53h8-h34w](https://github.com/flux159/mcp-server-kubernetes/security/advisories/GHSA-jjrr-53h8-h34w)),
+tool-access-control bypass where the allowlist filtered only the
+presentation layer, DNS rebinding via a missing Host-header validation in
+the SSE transport ([GHSA-9j3p-gvw3-h8r8](https://github.com/flux159/mcp-server-kubernetes/security/advisories/GHSA-9j3p-gvw3-h8r8),
+reported as CVE-2026-102735, fixed in 4.0.8), and a `kubectl_patch`
+remote-transport path guard bypass
+([GHSA-6963-p4fp-2wxw](https://github.com/flux159/mcp-server-kubernetes/security/advisories/GHSA-6963-p4fp-2wxw));
+argument-injection follow-ups continued through v4.2.x (October–November
+2026). The architectural takeaway is the same one KubeCon drew for shared
+ServiceAccounts: **an MCP server compresses every tool it exposes into the
+credential of one ServiceAccount**, and any injection or rebinding flaw in
+the wrapper becomes a cluster-admin pathway. Run agent-facing MCP servers
+with scoped tokens (RBAC bound to the namespace they may touch), pin tool
+allowlists at the *execution* layer (not just UI filtering), keep them
+patched on a monthly-or-faster cadence, and audit MCP traffic in Tetragon —
+an agent running `kubectl get secrets -A` should be the loudest event in
+your logs.
+
 ## When to use
 
 | Problem | Tool |

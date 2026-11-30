@@ -37,7 +37,11 @@ The [v1.38 sneak peek](https://kubernetes.io/blog/2026/11/23/kubernetes-v1-38-sn
   ([KEP-4006](https://kep.k8s.io/4006)); cgroup v1 removal is flagged as
   future ([KEP-5573](https://kep.k8s.io/5573)).
 The October patch round is out: 1.37.2 / 1.36.6 / 1.35.10 / 1.34.13
-(no newer round as of 23 November).
+(1.34's final patch — the line is EOL). The November round (25 November)
+is 1.37.3 / 1.36.7 / 1.35.11: Go 1.26.11 rebuild plus bugfixes (scheduler
+crash on rapid Pod recreate, kube-proxy initial Node zone, CSINode
+re-registration, kubeadm panics), no new CVEs. 1.38: docs freeze 3–4
+December, GA 16 December.
 
 ## What it is
 

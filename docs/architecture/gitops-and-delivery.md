@@ -64,6 +64,45 @@ as an emergency patch, not a routine upgrade. See the
 [advisory index](https://github.com/argoproj/argo-cd/security/advisories)
 and [ADR 0013](../scenarios/fintech-payments/decisions/0013-argocd-security-hardening.md).
 
+**November 2026 security batch — v3.6.3 (24 November).** Four HIGH fixes:
+an **unauthenticated request crashes the API server**
+([GHSA-w7rw-fg89-2cjf](https://github.com/argoproj/argo-cd/security/advisories/GHSA-w7rw-fg89-2cjf)),
+repository create-with-upsert **overwrites an existing repository without
+update permission**
+([GHSA-mfgm-4p7x-3ccr](https://github.com/argoproj/argo-cd/security/advisories/GHSA-mfgm-4p7x-3ccr)),
+the **ApplicationSet delete API ignores allowed ApplicationSet namespaces**
+([GHSA-rvmf-gjc9-wjgq](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rvmf-gjc9-wjgq)),
+and stored XSS via the Helm chart home link
+([GHSA-rxm8-qc6h-3c8h](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rxm8-qc6h-3c8h));
+plus three MODERATE, notably a Bitbucket Cloud webhook that sends stored
+repository credentials to a host taken from the webhook payload and Helm
+release-name template evaluation disclosing repo-server environment
+variables ([release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)).
+Backports: **3.5.9 / 3.4.15**. Current supported patches as of 30 November:
+**3.6.3 / 3.5.9 / 3.4.15**. Two emergency-class batches in eight weeks is
+the new normal — budget for monthly Argo CD patch windows and watch the
+[advisory feed](https://github.com/argoproj/argo-cd/security/advisories).
+
+**Sync windows + self-heal + Sync hooks is a race, not a workflow.** A
+November 2026 post-mortem
+([CNCF blog](https://www.cncf.io/blog/2026/11/20/when-a-sync-window-closes-how-argo-cd-self-heal-skipped-the-migration-hook/))
+documents a production failure: a deny sync window closed, five regional
+Applications rolled out the same commit, and two of them skipped their
+database-migration Sync hook entirely — while showing **Synced and Healthy**
+on the new commit. Root cause: nothing announces a window close; whichever
+refresh arrives first decides the outcome. A timer-driven (level-2) refresh
+compares against the real last sync and runs a correct full sync with hooks;
+an object-change (level-1) refresh reuses the already-bumped
+`status.sync.revision`, compares it against itself, concludes "no changes",
+and — with self-heal on — deploys the new commit as **drift healing, which
+never runs hooks**. The author reproduced it 5 times out of 6 in a lab.
+Mitigations, in order of preference: (1) put the schema migration in the
+desired state itself (an initContainer or a Job owned by the manifest) so
+every sync path applies it; (2) disable self-heal on Applications that carry
+migrations (`syncPolicy.automated.selfHeal: false`) so the app waits for a
+timer-driven sync; (3) never treat "Synced/Healthy" as proof the release ran
+— check the hook's own resource.
+
 ```mermaid
 flowchart LR
   Git[Git / OCI] --> Argo[Argo CD / Flux]
@@ -158,6 +197,11 @@ Karpenter consolidation (see [control-plane-and-node-lifecycle.md](control-plane
 7. **Cost allocation vs idle GPU.** OpenCost will show the namespace that *requested* the GPU. A shared inference Service needs a dedicated cost label or you will charge the platform team for every team’s tokens.
 8. **In-place resize vs PDB.** Resizing memory up on a full node can fail or (in 1.37 alpha) preempt. PDBs do not express “this resize is optional.”
 9. **Git as secret store.** SOPS / Sealed Secrets / External Secrets are fine. Plain `Secret` YAML in Git is an incident.
+10. **Sync windows + self-heal + hooks.** When a deny window closes, the
+    next refresh is a coin flip: if an object-change refresh wins, self-heal
+    "heals" the new commit without running Sync hooks (see the November 2026
+    post-mortem above). Keep migrations in the desired state or disable
+    self-heal on migration-carrying apps.
 
 ## Recommended delivery path (this repo)
 

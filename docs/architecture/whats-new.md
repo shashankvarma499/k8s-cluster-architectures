@@ -5,6 +5,98 @@ Kubernetes clusters are built. Each entry points at the primary source; the
 deep-dive for that layer (and, where warranted, a fintech-payments ADR) is
 updated in the same commit. Entries are appended newest-first.
 
+## 2026-11-30 — K8s 1.37.3 patch round; Argo CD 3.6.3 security batch (4 HIGH); Kueue v0.21 GA (v1beta1 removed); Argo CD sync-window/self-heal race post-mortem
+
+- **Kubernetes November patch round: v1.37.3 / v1.36.7 / v1.35.11** (25
+  November, [tags](https://github.com/kubernetes/kubernetes/tags)): rebuilt
+  with **Go 1.26.11**; a bugfix-only round, no new CVEs. Notable fixes: a
+  scheduler crash when a Pod was rapidly deleted and recreated under the same
+  name; kube-proxy missing the initial Node zone on informer replay
+  (topology-aware routing picked the wrong zone until restart); kubelet
+  failing to re-register CSINode objects after fast node recreation (CSI
+  volumes would not attach); KCM/kubelet crash on inline vSphere volumes;
+  kubeadm `upgrade plan` panic, a swallowed missing-CA error, and an etcd
+  data-directory rollback fix; and a NativeHistograms regression that dropped
+  classic histogram buckets. Kubernetes 1.38 stays on schedule: docs freeze
+  3–4 December, **GA 16 December**
+  ([schedule](https://www.kubernetes.dev/resources/release/)).
+- **Argo CD v3.6.3 security batch** (24 November,
+  [release](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)): four
+  HIGH fixes — an **unauthenticated request crashes the API server**
+  ([GHSA-w7rw-fg89-2cjf](https://github.com/argoproj/argo-cd/security/advisories/GHSA-w7rw-fg89-2cjf)),
+  repository create-with-upsert **overwrites an existing repository without
+  update permission**
+  ([GHSA-mfgm-4p7x-3ccr](https://github.com/argoproj/argo-cd/security/advisories/GHSA-mfgm-4p7x-3ccr)),
+  the **ApplicationSet delete API ignores allowed ApplicationSet namespaces**
+  ([GHSA-rvmf-gjc9-wjgq](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rvmf-gjc9-wjgq)),
+  and stored XSS via the Helm chart home link
+  ([GHSA-rxm8-qc6h-3c8h](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rxm8-qc6h-3c8h));
+  plus three MODERATE, including a Bitbucket Cloud webhook leaking stored
+  repository credentials to a host taken from the payload
+  ([GHSA-q4f6-wc8m-r246](https://github.com/argoproj/argo-cd/security/advisories/GHSA-q4f6-wc8m-r246))
+  and Helm release-name template evaluation disclosing repo-server
+  environment variables
+  ([GHSA-v2hj-322q-6cg4](https://github.com/argoproj/argo-cd/security/advisories/GHSA-v2hj-322q-6cg4)).
+  Backports: **v3.5.9 / v3.4.15**. That is two emergency-class Argo CD
+  batches in eight weeks; the repo-server remains the crown jewel. See
+  [gitops-and-delivery.md](gitops-and-delivery.md).
+- **Argo CD post-mortem: "sync succeeded" while the migration never ran**
+  (backfill; 20 November, [CNCF blog](https://www.cncf.io/blog/2026/11/20/when-a-sync-window-closes-how-argo-cd-self-heal-skipped-the-migration-hook/)).
+  Sync windows + self-heal + Sync hooks form a race that opens at every
+  window close: nothing announces the close, so whichever refresh wins
+  decides the outcome. An object-change (level-1) refresh reuses the
+  already-bumped `status.sync.revision`, compares it against itself, sees
+  "no changes", and — with self-heal on — deploys the new commit as **drift
+  healing, which never runs hooks**. Reproduced 5 of 6 attempts in a lab; in
+  production, 2 of 5 regional Applications ran new code against the old
+  schema for ~40 minutes while showing Synced/Healthy. Guidance: make the
+  schema migration part of the desired state (initContainer/Job in the
+  manifest) so every sync path applies it, or disable self-heal on
+  migration-carrying apps. See [gitops-and-delivery.md](gitops-and-delivery.md).
+- **Kueue v0.21.0 is GA** (30 November,
+  [release](https://github.com/kubernetes-sigs/kueue/releases/tag/v0.21.0)):
+  the rc.1 gates are now default-on — `KueueDRAIntegrationPrioritizedList`
+  and consumable-capacity quota are **beta**, and
+  `concurrentAdmissionPolicy.migration.mode` defaults to
+  `TryPreferredFlavors`. Action-required before upgrading: the **v1beta1 API
+  is removed** (run `hack/migrate-to-v1beta2.sh` first),
+  `MultiKueueManagerQuotaAutomation` is gone (replaced by a
+  DynamicQuotaOrchestration capacity provider), duplicate DRA
+  counter/capacity sources in `deviceClassMappings` now fail startup, and
+  `kueuectl` rejects borrow-only flavors without a zero nominal quota. New
+  beta (on by default): `FairSharingPreemptWithinClusterQueueFallback`. See
+  [ai-ml-workloads.md](ai-ml-workloads.md).
+- **Istio Ambient Multi-Network GA + Traffic Extension API** (backfill;
+  announced at KubeCon NA, 10 November, [CNCF blog](https://www.cncf.io/blog/2026/11/10/istio-enables-global-availability-for-all-workloads-traditional-agentic-and-beyond/)):
+  ambient multi-network — one mesh spanning clusters across networks,
+  regions, and clouds for active-active workloads — is **generally
+  available**, with new **sidecar-to-Ambient migration** support and a
+  **Traffic Extension API** for customizing traffic with Lua/Wasm without
+  touching Envoy internals. Project-reported ambient numbers: >60% resource
+  utilization improvement, 75% latency reduction. The 1.32 mixed
+  east-west gateway (previous entry) remains behind
+  `AMBIENT_ENABLE_MULTI_NETWORK`. See [networking.md](networking.md).
+- **Velero v1.18.5** (30 November,
+  [release](https://github.com/velero-io/velero/releases/tag/v1.18.5)):
+  maintenance on the 1.18 fallback line — VolumeGroupSnapshot API version
+  auto-detection (v1/v1beta2/v1beta1) at runtime so VGS backup/restore works
+  across clusters serving different versions, deferred VGS cleanup until
+  backup finalization, a guard against tampered PVB data from backup storage
+  locations, and a base-image bump fixing OpenSSL CVEs. The 1.18 line stays
+  the safe fallback while 1.19's block mover matures.
+- **MCP servers for Kubernetes are a live CVE surface** (backfill):
+  `mcp-server-kubernetes` shipped a DNS-rebinding fix — the SSE transport did
+  not validate the Host header
+  ([GHSA-9j3p-gvw3-h8r8](https://github.com/flux159/mcp-server-kubernetes/security/advisories/GHSA-9j3p-gvw3-h8r8),
+  reported as CVE-2026-102735, advisory 29 September, fixed in 4.0.8) — with
+  follow-on argument-injection fixes through **v4.2.x** (October–November;
+  current v4.2.3, 13 November). Combined with the earlier flag-injection
+  bearer-token exfiltration advisories, the pattern is settled: every MCP
+  tool that wraps kubectl/helm widens the blast radius of the agent's
+  ServiceAccount. Pin MCP servers to scoped tokens and tool allowlists — the
+  "secure agent runtime" theme from KubeCon is already a patch treadmill.
+  See [security.md](security.md).
+
 ## 2026-11-23 — K8s 1.38 sneak peek (kubelet cgroup-driver breaking change, DRA partitionable stable); Velero 1.19 GA; KubeCon NA wrap-up (KubeVirt + NATS graduate)
 
 - **Kubernetes v1.38 Sneak Peek published today**
