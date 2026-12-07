@@ -32,7 +32,7 @@ PSA does **not** cover NetworkPolicy, image provenance, volume types beyond the 
 | CNCF | Built-in | **Graduated** March 2026 | OPA graduated 2021; Gatekeeper incubating |
 | Overhead | Near zero | Low | Medium |
 
-Kyverno 1.17 made CEL policy types (`ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `ImageValidatingPolicy`, `DeletingPolicy`) **v1 GA**. Kyverno **1.18** (May 2026) is the first post-graduation release. Legacy `ClusterPolicy` is deprecated and scheduled for **removal in Kyverno 1.20 (October 2026)**. New clusters should not create `ClusterPolicy`.
+Kyverno 1.17 made CEL policy types (`ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `ImageValidatingPolicy`, `DeletingPolicy`) **v1 GA**. Kyverno **1.18** (May 2026) is the first post-graduation release. Legacy `ClusterPolicy` was deprecated and scheduled for removal in 1.20 — **Kyverno 1.20 shipped 12 November 2026 and removed it**: the legacy engine no longer executes anywhere (`ClusterPolicy`, `Policy`, `CleanupPolicy`, `ClusterCleanupPolicy`, and legacy `PolicyException` are inert and uneditable), so run `kyverno migrate` before upgrading ([announcement](https://nirmata.com/2026/11/12/announcing-kyverno-1-20/)). 1.20 also adds verification of images signed with private Sigstore or GitHub attestations, OCI policy bundles, exceptions with expiry + compensating controls, and JSON-mode MutatingPolicy. New clusters should not create `ClusterPolicy`.
 
 Gatekeeper is still the right hammer when Rego is already the company’s policy language (Terraform, Envoy, CI). It is the wrong hammer if the platform team lives in YAML and needs mutation/generation.
 
@@ -147,7 +147,7 @@ your logs.
 
 - **Do not stop at PSA.** Restricted still allows a lot (any image, any egress, any ConfigMap).
 - **Do not run Kyverno *and* Gatekeeper *and* a pile of VAPs that all deny the same thing.** Pick one mutating engine. VAP + Kyverno is a reasonable split (in-process basics + everything else).
-- **Do not write new Kyverno `ClusterPolicy` objects** if you are on 1.17+. Migrate to CEL types before 1.20.
+- **Do not write new Kyverno `ClusterPolicy` objects.** As of Kyverno 1.20 (12 November 2026) legacy policies are **not enforced at all** — migrate to CEL types (`kyverno migrate`) before upgrading.
 - **Do not use Tetragon as your only admission control.** It sees what *ran*, not what *was admitted*. A privileged Pod that never execs still has a privileged kubelet attack surface.
 - **Do not store long-lived cloud root keys in Kubernetes Secrets.** IRSA / Workload Identity / Pod certificates.
 - **Do not enable CSI `syncSecret` (creating a Kubernetes Secret from the mount) as the default.** That re-puts the secret in etcd, which is what CSI was avoiding.

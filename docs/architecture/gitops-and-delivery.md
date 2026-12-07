@@ -2,7 +2,7 @@
 
 Delivery in 2026 is Git (or OCI) as the desired state, a reconciler that makes the cluster match, a **progressive** rollout that can abort on SLOs, and a cost/autoscaling loop that keeps the nodes you just provisioned honest.
 
-The two CNCF-graduated reconcilers are [Argo CD](https://argo-cd.readthedocs.io/) **3.6.0** (GA 3 November 2026; the 3.5.4 security patch on 6 October is mandatory on that line — see below) and [Flux](https://fluxcd.io/) **2.9.5** (31 August 2026). Progressive delivery on the Argo side is [Argo Rollouts](https://argoproj.github.io/rollouts/) **v1.9.1**. Event-driven scale is [KEDA](https://keda.sh/) **2.20.x**. Cost is [OpenCost](https://www.opencost.io/) (CNCF incubating; 1.121 added inference cost tracking) and the commercial [Kubecost](https://www.kubecost.com/) product built on the same engine. Vertical rightsizing is still [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler), now sitting next to **stable in-place Pod resize**.
+The two CNCF-graduated reconcilers are [Argo CD](https://argo-cd.readthedocs.io/) **3.6.4** (the 3.6 line GA'd 3 November 2026; the 3.5.4 security patch on 6 October is mandatory on that line — see below) and [Flux](https://fluxcd.io/) **2.9.5** (31 August 2026). Progressive delivery on the Argo side is [Argo Rollouts](https://argoproj.github.io/rollouts/) **v1.9.1**. Event-driven scale is [KEDA](https://keda.sh/) **2.20.x**. Cost is [OpenCost](https://www.opencost.io/) (CNCF incubating; 1.121 added inference cost tracking) and the commercial [Kubecost](https://www.kubecost.com/) product built on the same engine. Vertical rightsizing is still [VPA](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler), now sitting next to **stable in-place Pod resize**.
 
 Policy-as-code is covered in depth in [security.md](security.md); this document only covers how it **gates delivery**.
 
@@ -78,8 +78,13 @@ plus three MODERATE, notably a Bitbucket Cloud webhook that sends stored
 repository credentials to a host taken from the webhook payload and Helm
 release-name template evaluation disclosing repo-server environment
 variables ([release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)).
-Backports: **3.5.9 / 3.4.15**. Current supported patches as of 30 November:
-**3.6.3 / 3.5.9 / 3.4.15**. Two emergency-class batches in eight weeks is
+Backports: **3.5.9 / 3.4.15**. Current supported patches as of 7 December:
+**3.6.4 / 3.5.9 / 3.4.15**. **v3.6.4 (2 December)** is a bugfix batch with
+one behavior change: resources filtered out by `resource.selectors` are now
+excluded from the application's target resources
+([#31338](https://github.com/argoproj/argo-cd/pull/31338)). The v3.7 cycle
+starts with RC1 on 15 December (GA 2 February 2027). Two emergency-class
+batches in eight weeks is
 the new normal — budget for monthly Argo CD patch windows and watch the
 [advisory feed](https://github.com/argoproj/argo-cd/security/advisories).
 

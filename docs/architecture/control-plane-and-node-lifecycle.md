@@ -2,7 +2,7 @@
 
 Cluster lifecycle in 2026 is split in two: **who owns the control plane**, and **who owns the machines that run Pods**. Cluster API (CAPI) is the portable language for the first. Karpenter (or an Autopilot-style managed node pool) is the default answer to the second on public cloud. Cluster Autoscaler is still the right tool when you need node-*group* semantics across clouds.
 
-As of September 2026: [Cluster API v1.14.2](https://github.com/kubernetes-sigs/cluster-api/releases) is current (management clusters Kubernetes 1.33–1.37, workload clusters 1.31–1.37). [Karpenter v1.15.0](https://github.com/kubernetes-sigs/karpenter/releases) (10 October 2026) is the current quarterly minor; the AWS provider v1.14.x line remains the LTS, with the `karpenter.sh/v1` NodePool API that has been stable since Karpenter 1.0. AWS documents [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/best-practices/automode.html) as the recommended successor to self-managed Karpenter *and* to EKS Fargate for most new clusters. GKE Autopilot remains Google’s equivalent managed data plane.
+As of September 2026: [Cluster API v1.14.2](https://github.com/kubernetes-sigs/cluster-api/releases) is current (management clusters Kubernetes 1.33–1.37, workload clusters 1.31–1.37). [Karpenter v1.15.0](https://github.com/kubernetes-sigs/karpenter/releases) (10 October 2026; current patch **v1.15.2**, 4 December 2026) is the current quarterly minor; the AWS provider v1.14.x line remains the LTS, with the `karpenter.sh/v1` NodePool API that has been stable since Karpenter 1.0. AWS documents [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/best-practices/automode.html) as the recommended successor to self-managed Karpenter *and* to EKS Fargate for most new clusters. GKE Autopilot remains Google’s equivalent managed data plane.
 
 Kubernetes itself is on the 1.38 cycle: **v1.38.0-beta.0** shipped on
 4–6 November 2026 with **gang scheduling (KEP-4671) and workload-aware
@@ -40,8 +40,22 @@ The October patch round is out: 1.37.2 / 1.36.6 / 1.35.10 / 1.34.13
 (1.34's final patch — the line is EOL). The November round (25 November)
 is 1.37.3 / 1.36.7 / 1.35.11: Go 1.26.11 rebuild plus bugfixes (scheduler
 crash on rapid Pod recreate, kube-proxy initial Node zone, CSINode
-re-registration, kubeadm panics), no new CVEs. 1.38: docs freeze 3–4
-December, GA 16 December.
+re-registration, kubeadm panics), no new CVEs. **v1.38.0-rc.0** shipped
+3 December (Go 1.27.4) and the full changelog is now public. New in rc.0:
+the **`pods/dynamic` subresource** for adding/removing regular containers on
+running Pods (`DynamicContainers`) plus dynamic node-local ephemeral
+volumes (`DynamicNodeLocalEphemeralVolumes`); **`WorkloadControlledSwap`**
+(`resources.limits.swap`, resizable in place); the
+**`kubernetes.io/service-serving` signer** for Pod/webhook serving
+certificates; workload-aware scheduling on **Deployments** via
+`.spec.scheduling` (`WorkloadWithDeployment`); DRA shared consumable
+capacity and extended-resource capacity alphas; per-pod PID limits;
+`spec.podNetwork: Isolated`; and
+`InPlacePodVerticalScalingSchedulerPreemption` moving to **beta (on by
+default)**. Urgent upgrade notes: Windows kubelet `working_set_bytes` metrics
+now report committed memory (review dashboards, alerts, HPA), and
+admission-webhook metrics are promoted to beta under new `_total` names.
+GA remains 16 December.
 
 ## What it is
 

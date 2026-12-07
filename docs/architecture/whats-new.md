@@ -5,6 +5,178 @@ Kubernetes clusters are built. Each entry points at the primary source; the
 deep-dive for that layer (and, where warranted, a fintech-payments ADR) is
 updated in the same commit. Entries are appended newest-first.
 
+## 2026-12-07 — Istio 1.32.1 security batch (5 HIGH: unauthenticated istiod DoS, SAN smuggling); K8s v1.38.0-rc.0; Argo CD 3.6.4; Karpenter v1.15.2; Cilium 1.21 pre.5; Kyverno 1.20 backfill
+
+- **Istio 1.32.1 — ISTIO-SECURITY-2026-010** (2 December,
+  [announcement](https://istio.io/latest/news/releases/1.32.x/announcing-1.32.1/),
+  [advisory](https://istio.io/latest/news/security/istio-security-2026-010/);
+  backports **1.31.5 / 1.30.9**): five HIGH and two MODERATE CVEs — the fifth
+  security batch in eleven weeks on the 1.31→1.32 line. The standouts:
+  - **Unauthenticated, repeatable mesh-wide DoS**
+    ([GHSA-r567-vfff-9c27](https://github.com/istio/istio/security/advisories/GHSA-r567-vfff-9c27),
+    CVSS 8.6): an xDS NACK for a type the stream never subscribed to made
+    istiod dereference a nil watched resource and exit. No credentials are
+    needed on port 15010, and repeating the request kept the control plane
+    down — config distribution, certificate issuance, and the injection and
+    validation webhooks, mesh-wide. Both state-of-the-world and delta ADS
+    paths are fixed.
+  - **SAN smuggling → cross-namespace key disclosure**
+    ([GHSA-jjv7-h974-mjch](https://github.com/istio/istio/security/advisories/GHSA-jjv7-h974-mjch),
+    CVSS 8.2): with an external signer that copies CSR SANs into the issued
+    certificate, a mis-encoded SAN let a workload obtain a certificate
+    carrying its real identity plus a second identity; istiod authenticated
+    it as that other service account — potentially exposing another
+    namespace's TLS private key through SDS, and in the documented istio-csr
+    layout, the mesh CA signing key. Reported by Dave Aitel, OpenAI Security
+    Research. SAN parsing is now strict and istiod takes peer identity only
+    from the URI SANs of the verified certificate.
+  - Also: a namespace-scoped user can **crash-loop istiod** via the
+    `gateway.networking.k8s.io/gateway-name` label or a cross-namespace TLS
+    secret when `PILOT_ENABLE_GATEWAY_API=false`
+    ([GHSA-vwc3-94w5-r373](https://github.com/istio/istio/security/advisories/GHSA-vwc3-94w5-r373),
+    7.7); unbounded **JWKS/OIDC discovery responses** could OOM istiod, now
+    capped by `PILOT_JWKS_RESOLVER_MAX_RESPONSE_BYTES` (default 1 MiB)
+    ([GHSA-7vw6-2xxx-fch6](https://github.com/istio/istio/security/advisories/GHSA-7vw6-2xxx-fch6),
+    7.7); an endpoint-less DNS ServiceEntry in a waypoint namespace crashed
+    istiod
+    ([GHSA-g435-phf9-7g5m](https://github.com/istio/istio/security/advisories/GHSA-g435-phf9-7g5m),
+    7.7); **ambient ztunnel ignored `trustDomains`/`notTrustDomains` and
+    `source.trustDomain` in AuthorizationPolicy** — DENY could fail to apply
+    and ALLOW could admit identities it meant to exclude
+    ([GHSA-2crx-44xc-8wq7](https://github.com/istio/istio/security/advisories/GHSA-2crx-44xc-8wq7),
+    6.8; review such policies before upgrading — where ztunnel cannot
+    enforce the restriction, ALLOW rules are omitted and DENY rules can deny
+    more traffic, including all traffic in scope); reserved
+    `internal.istio.io/gateway-semantics` / `internal.istio.io/service-account-name`
+    annotations are now rejected
+    ([GHSA-94hp-7c48-x2x3](https://github.com/istio/istio/security/advisories/GHSA-94hp-7c48-x2x3),
+    6.4); plus a trusted-node (CA) impersonation fix across SPIFFE trust
+    domains. Istio also moved its bundled Gateway API to **1.7.0**. Ambient
+    is now squarely inside the CVE attack surface. See
+    [networking.md](networking.md).
+- **Kubernetes v1.38.0-rc.0** (3 December,
+  [GitHub release](https://github.com/kubernetes/kubernetes/releases/tag/v1.38.0-rc.0),
+  built with **Go 1.27.4**): the full 1.38 changelog is now public; GA stays
+  16 December. New since the sneak peek:
+  - **`pods/dynamic` subresource** behind the `DynamicContainers` alpha gate
+    ([#143715](https://github.com/kubernetes/kubernetes/pull/143715)) — add
+    and remove *regular* containers on running Pods — plus
+    `DynamicNodeLocalEphemeralVolumes`
+    ([#143709](https://github.com/kubernetes/kubernetes/pull/143709)) for
+    adding/removing `emptyDir`/`configMap`/`secret`/`projected`/`image`
+    volumes. Update permission is **not** in the default admin/edit/view
+    roles and must be granted explicitly.
+  - **`WorkloadControlledSwap` alpha**
+    ([#142885](https://github.com/kubernetes/kubernetes/pull/142885)): Pods
+    declare `resources.limits.swap` at container/pod level and swap limits
+    change in place via the pod `resize` subresource.
+  - A new **`kubernetes.io/service-serving` signer**
+    ([#139409](https://github.com/kubernetes/kubernetes/pull/139409),
+    `KubeServingCertificatesSigner`): automatic serving certificates for
+    Pods, webhooks, and APIServices.
+  - **Workload-aware scheduling for Deployments** via `.spec.scheduling`
+    ([#143235](https://github.com/kubernetes/kubernetes/pull/143235),
+    `WorkloadWithDeployment`, off by default): gang scheduling, topology
+    constraints, disruption modes, and shared resource claims without
+    leaving the Deployment API.
+  - DRA keeps compounding: **`DRASharedConsumableCapacity`**
+    ([#140084](https://github.com/kubernetes/kubernetes/pull/140084)) and
+    **`DRAExtendedResourceCapacity`**
+    ([#143779](https://github.com/kubernetes/kubernetes/pull/143779))
+    alphas.
+  - **`InPlacePodVerticalScalingSchedulerPreemption` → beta, on by
+    default**.
+  - More alphas: per-pod PID limits
+    ([#139277](https://github.com/kubernetes/kubernetes/pull/139277)),
+    `spec.podNetwork: Isolated` (`NetworkIsolatedPods`,
+    [#143280](https://github.com/kubernetes/kubernetes/pull/143280)),
+    soft/hard NodeMemoryReservationPolicy
+    ([#142854](https://github.com/kubernetes/kubernetes/pull/142854)),
+    `CSIControllerGetNodeInfo`
+    ([#142693](https://github.com/kubernetes/kubernetes/pull/142693)),
+    CgroupOptions mounts
+    ([#137568](https://github.com/kubernetes/kubernetes/pull/137568)),
+    named PodFailurePolicy rules
+    ([#142913](https://github.com/kubernetes/kubernetes/pull/142913)), and
+    in-process CEL authorization conditions
+    ([#143024](https://github.com/kubernetes/kubernetes/pull/143024)).
+  - **Urgent upgrade notes**: on Windows, kubelet `*_working_set_bytes`
+    metrics now report committed memory — dashboards, alerts, and
+    memory-based autoscaling will shift
+    ([#144030](https://github.com/kubernetes/kubernetes/pull/144030));
+    admission-webhook metrics are promoted to beta under new `_total` names
+    ([#143357](https://github.com/kubernetes/kubernetes/pull/143357)). See
+    [control-plane-and-node-lifecycle.md](control-plane-and-node-lifecycle.md).
+- **Argo CD v3.6.4** (2 December,
+  [release](https://github.com/argoproj/argo-cd/releases/tag/v3.6.4)):
+  bugfix batch with one breaking change — resources filtered out by
+  `resource.selectors` are now **excluded from the application's target
+  resources**
+  ([#31338](https://github.com/argoproj/argo-cd/pull/31338), cherry-pick of
+  [#31225](https://github.com/argoproj/argo-cd/pull/31225)). Next cycle:
+  **v3.7 RC1 on 15 December, GA 2 February 2027**
+  ([release process](https://argo-cd.readthedocs.io/en/latest/developer-guide/release-process-and-cadence/)).
+  See [gitops-and-delivery.md](gitops-and-delivery.md).
+- **Karpenter v1.15.2 + v1.14.4** (4 December,
+  [release](https://github.com/kubernetes-sigs/karpenter/releases/tag/v1.15.2)):
+  disruption fix — a node is only treated as empty (and eligible for
+  consolidation) when it has **no reschedulable pods** (backport of
+  [#3695](https://github.com/kubernetes-sigs/karpenter/pull/3695)). For the
+  AWS provider, `volumeSizeExpression` in EC2NodeClass block-device mappings
+  merged 3 December
+  ([#9746](https://github.com/aws/karpenter-provider-aws/pull/9746)) for
+  the next minor. See
+  [control-plane-and-node-lifecycle.md](control-plane-and-node-lifecycle.md).
+- **Cilium v1.21.0-pre.5** (3 December,
+  [release](https://github.com/cilium/cilium/releases/tag/v1.21.0-pre.5)):
+  Kubernetes **ClusterNetworkPolicy** support and operator CRD installation
+  now **on by default**
+  ([#49500](https://github.com/cilium/cilium/pull/49500)); AWS ENI IPAM can
+  opt into **ENA Express** (`eni-ena-express`)
+  ([#49618](https://github.com/cilium/cilium/pull/49618)). Still
+  pre-release; 1.21 GA targeted early February 2027. See
+  [networking.md](networking.md).
+- **vCluster v0.37.8** (1 December,
+  [release](https://github.com/loft-sh/vcluster/releases/tag/v0.37.8)):
+  kubelet-proxy hardening (rejects unvalidated node-proxy path segments),
+  Helm v4.3.2 in the CLI image, opt-in CoreDNS autoscaling. Note: **v0.37
+  reaches end-of-support 8 December 2026** per the
+  [lifecycle policy](https://www.vcluster.com/docs/vcluster/manage/upgrade/supported_versions)
+  — plan the upgrade.
+- **Kyverno v1.20 (backfill; 12 November,
+  [announcement](https://nirmata.com/2026/11/12/announcing-kyverno-1-20/))**:
+  a breaking, migration-required release the 2026-11-16 sweep missed.
+  **Every policy now runs on the CEL engine** — the legacy `kyverno.io`
+  engine is gone and `ClusterPolicy`, `Policy`, `CleanupPolicy`,
+  `ClusterCleanupPolicy`, and legacy `PolicyException` **no longer execute**
+  in any controller or the CLI. Upgrading without migrating leaves legacy
+  policies stored (frozen schemas, protected from Helm prune) but
+  **unenforced**, and creating/editing them is blocked — run `kyverno
+  migrate` first (ValidatingPolicy / MutatingPolicy / GeneratingPolicy /
+  ImageValidatingPolicy / DeletingPolicy). Also new: verification of images
+  signed with **private Sigstore or GitHub attestations**, `kyverno apply
+  --explain`, OCI policy bundles, exceptions with expiry + compensating
+  controls, and JSON-mode MutatingPolicy for Terraform plans. See
+  [security.md](security.md).
+- **Production lesson: OpenTelemetry + eBPF at scale** (2 December,
+  [CNCF blog](https://www.cncf.io/blog/2026/12/02/lessons-from-production-scaling-opentelemetry-and-measuring-ebpf-overhead/),
+  STCLab SRE): (1) **label your metric writers** — multiple gateway-Collector
+  replicas writing the same cumulative counter series without a
+  distinguishing label made Prometheus `rate()` read the interleaving as
+  repeated resets (a service graph claiming 6,801 rps vs an app-measured
+  26.2; fixed with a stable per-StatefulSet-pod writer label); (2) **build
+  service-graph/RED metrics *before* tail sampling** — post-sampling metrics
+  describe kept traces, not served traffic (they split the gateway into a
+  pre-sampling metrics pipeline and a post-sampling export pipeline); (3)
+  **measure eBPF inside the app's cgroup** — OpenTelemetry eBPF
+  Instrumentation cost +25% CPU at ~2,400 req/s (41.6→51.8 µs), about
+  two-thirds from W3C traceparent header tracking, and sampling does not
+  help because probes run on every request, while Hubble's always-on L3/L4
+  stayed cheap. Cardinality audit bonus: one span-metrics dimension (full
+  object-storage URLs) created 58,844 series — 20% of all active series;
+  the route label cut it to ~1,200 and a day of cleanup removed 35% of
+  active series. See [networking.md](networking.md).
+
 ## 2026-11-30 — K8s 1.37.3 patch round; Argo CD 3.6.3 security batch (4 HIGH); Kueue v0.21 GA (v1beta1 removed); Argo CD sync-window/self-heal race post-mortem
 
 - **Kubernetes November patch round: v1.37.3 / v1.36.7 / v1.35.11** (25
