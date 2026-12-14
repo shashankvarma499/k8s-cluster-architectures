@@ -42,6 +42,8 @@ Current release: **v0.21.0** GA (30 November 2026), tested on Kubernetes **1.34+
 
 **MultiKueue** dispatches a Job to a worker cluster that has quota. **Topology-Aware Scheduling** places tightly coupled workers on the same rack/block so GPU-GPU fabrics (NVLink, InfiniBand) actually work.
 
+**Capacity-aware admission with Karpenter.** Quota is a budget, not capacity: a ClusterQueue can grant 16 GPUs while the cluster has no GPU nodes. Kueue's ProvisioningRequest admission check solved this for Cluster Autoscaler; Karpenter never implemented ProvisioningRequest. Since v0.21 (alpha) Kueue offers the **CapacityBuffer admission check** instead: Kueue reserves quota, creates a `CapacityBuffer` (Karpenter v1.14+ alpha API with its `CapacityBuffer` feature gate), Karpenter provisions until it reports room, and only then does Kueue admit the workload. On `timeoutSeconds` expiry, quota is released and the workload requeues — so a slow node never blocks the queue while holding a quota slice, and distributed-training workers no longer idle on accelerators waiting for a peer's nodes ([Kubernetes blog, December 2026](https://kubernetes.io/blog/2026/12/08/kueue-karpenter-capacitybuffers/)). Enable `CapacityBufferACC` in Kueue and the `CapacityBuffer` gate in Karpenter, add a `CapacityBufferConfig` (e.g. `managedResources: [nvidia.com/gpu]`, timeout ≥ node boot time), and reference the AdmissionCheck from the ClusterQueue.
+
 ```mermaid
 flowchart TB
   User[User Job] --> LQ[LocalQueue]

@@ -207,6 +207,17 @@ Karpenter consolidation (see [control-plane-and-node-lifecycle.md](control-plane
     "heals" the new commit without running Sync hooks (see the November 2026
     post-mortem above). Keep migrations in the desired state or disable
     self-heal on migration-carrying apps.
+11. **Helm ≥ 4.3.3 refuses external schema `$ref`s.** The Helm security
+    release for GHSA-93vf-7wpc-3qjq (memory exhaustion + blind SSRF via
+    `values.schema.json` `$ref` resolution, December 2026) makes Helm reject
+    every `http://` / `https://` / `file://` `$ref` in chart schemas,
+    including subcharts — charts that relied on external refs now fail
+    manifest generation (`external schema $ref resolution is not supported`).
+    Argo CD bundles Helm, so this lands with the platform: Argo CD 3.6.6
+    (10 December 2026) ships Helm 4.3.3. Audit chart repos for external refs
+    before upgrading; fix the chart, or fall back to
+    `spec.source.helm.skipSchemaValidation: true` (which disables *all*
+    schema validation — there is no partial opt-out).
 
 ## Recommended delivery path (this repo)
 

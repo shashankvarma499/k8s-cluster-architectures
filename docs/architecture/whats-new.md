@@ -5,6 +5,113 @@ Kubernetes clusters are built. Each entry points at the primary source; the
 deep-dive for that layer (and, where warranted, a fintech-payments ADR) is
 updated in the same commit. Entries are appended newest-first.
 
+## 2026-12-14 — Two High Kubernetes CVEs (apiserver JSONPath RCE, GC service-account token disclosure); K8s 1.38.0-rc.1; Kueue↔Karpenter CapacityBuffers; Argo CD 3.6.6 + Helm 4.3.3 $ref breakage; kube-proxy IPVS removal scheduled for 1.40 (backfill)
+
+- **Kubernetes disclosed two High control-plane CVEs on 8 December** and
+  shipped security patch releases **v1.37.4 / v1.36.8 / v1.35.12** (plus
+  client-go v0.37.4 / v0.36.8 / v0.35.12) in the early hours of 9 December
+  ([v1.37.4 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.37.md),
+  [release v1.37.4](https://github.com/kubernetes/kubernetes/releases/tag/v1.37.4)).
+  This is the largest K8s security event since the October round:
+  - **CVE-2026-124275 — kube-apiserver remote code execution via data race**
+    ([issue #144789](https://github.com/kubernetes/kubernetes/issues/144789),
+    CVSS 8.0, High): an authenticated user who can create or update a
+    CustomResourceDefinition and read its custom resources can execute
+    arbitrary code as the kube-apiserver process. The trigger is a
+    `additionalPrinterColumns[].jsonPath` that uses the JSONPath `range`
+    keyword; the parsed template is shared across goroutines and races. RCE
+    is confirmed and depends on the exact binary/CPU architecture; any build
+    can be crashed instead (DoS). The affected code has been present since
+    **v1.11**. Components that share a parsed `client-go/util/jsonpath`
+    template across goroutines must also update client-go. Until you can
+    patch, reject CRDs whose printer columns use `range` with the
+    ValidatingAdmissionPolicy in the advisory.
+  - **CVE-2026-126533 — crafted owner references can disclose the garbage
+    collector's service account token** ([issue #144790](https://github.com/kubernetes/kubernetes/issues/144790),
+    CVSS 8.8, High): an authenticated user who can create resources and
+    control Services, Pods, or Nodes can craft an `ownerReference` whose name
+    redirects the garbage collector's owner lookup to the **pods, services,
+    or nodes proxy subresource** — a same-cluster SSRF into the GC's own
+    service account token. The garbage collector can get, list, watch,
+    update, patch, and delete **any resource in the cluster, including
+    Secrets in every namespace**, so token theft is cluster-admin
+    equivalent. Setting owner references needs no permission beyond creating
+    the object. **kubeadm clusters are affected by default** (they run
+    kube-controller-manager with `--use-service-account-credentials=true`);
+    only client-cert-auth controllers or API-server-only network egress
+    change exposure. Present since **v1.12** (client-go since v0.16). The
+    fixes: the client-go metadata client now rejects names/namespaces that
+    are not valid path segments and the garbage collector **no longer
+    follows redirects**; pre-patch mitigation is the advisory's
+    ValidatingAdmissionPolicy rejecting ownerReference names containing `/`,
+    `%`, or equal to `.`/`..` (deploy with `Audit`/`Warn` first — legitimate
+    owner refs never look like that). See [security.md](security.md) and
+    ADR [0014](../scenarios/fintech-payments/decisions/0014-ownerrefs-and-crd-printer-columns.md).
+  - The patch releases also fix a **DRA admin-access bug** (a 1.34
+    regression where a ResourceClaim with admin access blocked later
+    non-admin claims for the same device in one pod) and bump
+    golang.org/x/net and x/text for CVE-2026-78663 / CVE-2026-78661 /
+    CVE-2026-97045.
+- **Kubernetes v1.38.0-rc.1** (9 December, [GitHub release](https://github.com/kubernetes/kubernetes/releases/tag/v1.38.0-rc.1)):
+  dependency bumps only since rc.0 (OpenTelemetry Go v1.48.0, grpc-gateway
+  v2.34.0, x/crypto v0.59.0) — no new features or urgent upgrade notes. GA
+  remains **16 December**.
+- **Kueue now does capacity-aware admission against Karpenter —
+  CapacityBuffers** (8 December, [Kubernetes blog](https://kubernetes.io/blog/2026/12/08/kueue-karpenter-capacitybuffers/),
+  Jigisha Patil, Amazon): Kueue v0.21 adds an alpha **CapacityBuffer
+  admission check** that closes the gap where Kueue could admit a job
+  before Karpenter had nodes for it. Karpenter never implemented
+  ProvisioningRequest (the Cluster Autoscaler mechanism Kueue already used),
+  so on Karpenter-scaled clusters admitted Pods sat Pending and **held quota
+  other workloads could have used** — and distributed-training workers
+  idled on expensive accelerators waiting for peers' nodes. Now: Kueue
+  reserves quota, creates a `CapacityBuffer` (alpha API, **Karpenter
+  v1.14+** with its `CapacityBuffer` feature gate), Karpenter provisions
+  until it reports room, and only then does Kueue admit; on
+  `timeoutSeconds` expiry Kueue releases quota, requeues, and retries. Setup
+  is a `CapacityBufferConfig` (managed resources like `nvidia.com/gpu` +
+  timeout) + AdmissionCheck + ClusterQueue reference. The pattern to absorb:
+  **quota is a budget, not capacity** — with node elasticity, admission must
+  be gated on provisioned capacity, not just fair-share accounting. See
+  [ai-ml-workloads.md](ai-ml-workloads.md). Kueue v0.21.1 (10 December,
+  [release notes](https://github.com/kubernetes-sigs/kueue/releases/tag/v0.21.1))
+  fixed a Helm `--reuse-values` bug that kept stale image tags across
+  upgrades.
+- **Argo CD v3.6.6** (10 December, [release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.6);
+  backports v3.5.12 / v3.4.18 on 9 December): **v3.6.5 was tagged but never
+  published** — its release build failed because a pinned Go base image
+  lacked `linux/ppc64le`; 3.6.6 supersedes it and carries all planned 3.6.5
+  changes. The operational headline: the bundled Helm moves 4.3.2 → **4.3.3**,
+  the security release for [GHSA-93vf-7wpc-3qjq](https://github.com/helm/helm/security/advisories/GHSA-93vf-7wpc-3qjq)
+  (memory exhaustion + limited blind SSRF via schema `$ref` resolution,
+  6 December). Helm now **refuses every `http://`, `https://`, and
+  `file://` `$ref` in `values.schema.json`**, including subchart schemas —
+  apps rendering charts that use external schema refs fail manifest
+  generation with `external schema $ref resolution is not supported`. Fix
+  the chart, or set `spec.source.helm.skipSchemaValidation: true` on the
+  Application (disables *all* schema validation; Helm offers no partial
+  opt-out). Also fixed: gitops-engine no longer copies the whole cluster
+  cache in `GetManagedLiveObjs`, appset negative `maxUpdate` handling, and
+  two-level cache TTL refresh. Audit your chart repos for external schema
+  refs before upgrading to 3.6.6 (or Helm ≥ 4.3.3 generally). See
+  [gitops-and-delivery.md](gitops-and-delivery.md).
+- **Backfill — SIG Network schedules kube-proxy IPVS removal for
+  Kubernetes 1.40** (16 November, [Kubernetes blog](https://kubernetes.io/blog/2026/11/16/ipvs-removal/),
+  Dan Winship): IPVS mode was deprecated in 1.35 and now has a removal date.
+  SIG Network's rationale: kube-proxy nftables now matches IPVS on
+  performance at high Service counts, supports services on all endpoints,
+  and no longer depends on `nf_conntrack`/`xt_owner` kernel modules the way
+  early nftables mode did. If you run kube-proxy IPVS (it logs a
+  deprecation warning), plan the migration to **nftables** (default since
+  1.33) before the 1.40 line, or move the service datapath into Cilium's
+  kube-proxy replacement. See [networking.md](networking.md).
+- Minor: **vCluster v0.39.0-alpha.1** (11 December, [release notes](https://github.com/loft-sh/vcluster/releases/tag/v0.39.0-alpha.1))
+  deprecates the **Istio integration**, removes shared-secret support from
+  platform commands, bumps the minimum platform version to v5.0.0, and adds
+  opt-in CoreDNS autoscaling; it also carries fixes for kubelet-proxy path
+  validation and syncer leader-election (extra control-plane pods can no
+  longer delete data).
+
 ## 2026-12-07 — Istio 1.32.1 security batch (5 HIGH: unauthenticated istiod DoS, SAN smuggling); K8s v1.38.0-rc.0; Argo CD 3.6.4; Karpenter v1.15.2; Cilium 1.21 pre.5; Kyverno 1.20 backfill
 
 - **Istio 1.32.1 — ISTIO-SECURITY-2026-010** (2 December,
